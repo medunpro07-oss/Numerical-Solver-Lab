@@ -196,14 +196,9 @@ against published experimental bioreactor datasets.
 
 ---
 
-## AI-Assisted Development Disclosure
+### Development and Reproducibility
 
-The initial codebase, test suite, benchmark automation, documentation drafts, and figure generation
-scripts were developed with AI coding assistance (Google Antigravity orchestration), executing real
-CPU-only numerical experiments and automated verification tests locally. All numerical outputs,
-tables, and figures were computed live from the repository source code—none were fabricated or
-manually edited. The repository owner plans to independently verify, study, and reconstruct each
-core algorithm using the isolated exercises in `learning/`.
+This educational reference implementation was developed with AI assistance. All numerical results and figures are reproducible from the repository source code using the documented experimental procedures.
 
 ## License
 
