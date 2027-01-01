@@ -145,9 +145,68 @@ def run_convergence_experiments() -> tuple[pd.DataFrame, pd.DataFrame]:
                         "h_fit_min": float(fit_h.min()),
                         "h_fit_max": float(fit_h.max()),
                         "order_deviation": est_max["order"] - theo_order,
-                        "notes": "Asymptotic regime fit (h <= 0.1, err > 1e-12).",
+                        "notes": (
+                            "Pre-asymptotic oscillatory regime (amplitude growth/saturation); "
+                            "see asymptotic_fine."
+                            if bid == "C" and method_name in {"forward_euler", "backward_euler"}
+                            else "Asymptotic regime fit (h <= 0.1, err > 1e-12)."
+                        ),
                     }
                 )
+
+    # Benchmark C refined asymptotic sweep for Forward Euler and Backward Euler
+    prob_c_fine = harmonic_oscillator(omega=2.0, x0=1.0, v0=0.0, t_span=(0.0, 10.0))
+    assert prob_c_fine.exact_solution is not None
+    fine_hs = [0.002, 0.001, 0.0005, 0.00025]
+    for method_name in ["forward_euler", "backward_euler"]:
+        hs_ok, es_ok, rs_ok = [], [], []
+        for h in fine_hs:
+            sol = _run_solver(method_name, prob_c_fine, h)
+            if not sol.success:
+                continue
+            metrics = compute_error_metrics(sol.y, prob_c_fine.exact_solution(sol.t))
+            detail_rows.append(
+                {
+                    "benchmark_id": "C",
+                    "benchmark_name": prob_c_fine.name,
+                    "regime": "asymptotic_fine",
+                    "method": method_name,
+                    "theoretical_order": 1,
+                    "h": h,
+                    "n_steps": sol.n_steps,
+                    "nfev": sol.nfev,
+                    "njeval": sol.njeval,
+                    "n_nonlinear_iters": sol.n_nonlinear_iters,
+                    "runtime_s": sol.runtime_s,
+                    "max_abs_error": metrics["max_abs_error"],
+                    "rmse": metrics["rmse"],
+                    "max_rel_error": metrics["max_rel_error"],
+                    "endpoint_abs_error": metrics["endpoint_abs_error"],
+                }
+            )
+            hs_ok.append(h)
+            es_ok.append(metrics["max_abs_error"])
+            rs_ok.append(metrics["rmse"])
+        if len(hs_ok) >= 2:
+            est_max = estimate_convergence_order(hs_ok, es_ok)
+            est_rmse = estimate_convergence_order(hs_ok, rs_ok)
+            summary_rows.append(
+                {
+                    "benchmark_id": "C",
+                    "benchmark_name": prob_c_fine.name,
+                    "regime": "asymptotic_fine",
+                    "method": method_name,
+                    "theoretical_order": 1,
+                    "observed_order_max_err": est_max["order"],
+                    "r2_max_err": est_max["r_squared"],
+                    "observed_order_rmse": est_rmse["order"],
+                    "r2_rmse": est_rmse["r_squared"],
+                    "h_fit_min": min(hs_ok),
+                    "h_fit_max": max(hs_ok),
+                    "order_deviation": est_max["order"] - 1,
+                    "notes": "Refined asymptotic regime (h in [2.5e-4, 2e-3]) recovering order 1.",
+                }
+            )
 
     # Benchmark D (Prothero-Robinson, lambda=1000): compare stiff-step regime (h >> 1/lambda)
     # against implicit methods to demonstrate classical vs stiff order reduction.

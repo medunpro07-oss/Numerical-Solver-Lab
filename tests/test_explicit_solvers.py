@@ -147,3 +147,65 @@ def test_reproducibility():
     assert np.array_equal(s1.t, s2.t)
     assert np.array_equal(s1.y, s2.y)
     assert s1.nfev == s2.nfev
+
+
+def _assert_endpoint_contract(sol, t0: float, t_end: float) -> None:
+    assert sol.success
+    assert sol.t.size >= 2
+    assert sol.n_steps == sol.t.size - 1
+    assert sol.n_steps >= 1
+    assert sol.t[0] == t0
+    assert sol.t[-1] == t_end
+    assert np.all(np.diff(sol.t) > 0.0)
+    assert sol.step_sizes is not None
+    assert sol.step_sizes.size == sol.n_steps
+    assert np.all(sol.step_sizes > 0.0)
+    assert np.all(np.isfinite(sol.y))
+
+
+@pytest.mark.parametrize("name,solver,_order,_stages", EXPLICIT_METHODS)
+def test_explicit_large_time_short_interval_contract(name: str, solver, _order: int, _stages: int):
+    t0 = 1e12
+    t_end = t0 + 1e-3
+    sol = solver(lambda t, y: 1.0, (t0, t_end), 0.0, h=1.0)
+    _assert_endpoint_contract(sol, t0, t_end)
+    assert sol.n_steps == 1, f"{name} expected single clipped step"
+    assert sol.y[-1] == pytest.approx(t_end - t0, rel=1e-12)
+
+    sol_multi = solver(lambda t, y: 1.0, (t0, t_end), 0.0, h=2e-4)
+    _assert_endpoint_contract(sol_multi, t0, t_end)
+    assert sol_multi.y[-1] == pytest.approx(t_end - t0, rel=1e-12)
+
+
+@pytest.mark.parametrize("name,solver,_order,_stages", EXPLICIT_METHODS)
+@pytest.mark.parametrize("h_bad", [1e-5, 1e-4])
+def test_explicit_unrepresentable_step_fails_explicitly(
+    name: str, solver, _order: int, _stages: int, h_bad: float
+):
+    t0 = 1e12
+    t_end = t0 + 1e-3
+    sol = solver(lambda t, y: 1.0, (t0, t_end), 0.0, h=h_bad)
+    assert not sol.success, f"{name} silently succeeded with unrepresentable h={h_bad}"
+    assert sol.status == "step_size_too_small"
+
+
+def test_fixed_and_custom_grid_resolution_guards():
+    from numerical_solver_lab.solvers.base import (
+        StepSizeResolutionError,
+        build_fixed_time_grid,
+        validate_time_grid,
+    )
+
+    t0 = 1e12
+    t_end = t0 + 1e-3
+    g_single = build_fixed_time_grid(t0, t_end, 1.0, 100)
+    np.testing.assert_array_equal(g_single, np.array([t0, t_end], dtype=np.float64))
+
+    with pytest.raises(StepSizeResolutionError):
+        build_fixed_time_grid(t0, t_end, 1e-5, 100_000)
+
+    # Endpoint normalization must never collapse adjacent points or widen tolerance past span.
+    with pytest.raises(ValueError):
+        validate_time_grid([1e12, 1e12 + 0.2, 1e12 + 0.5], 1e12 + 0.2, 1e12 + 0.5)
+    with pytest.raises(ValueError):
+        validate_time_grid([0.0, 1e-13, 1.0], 1e-13, 1.0)

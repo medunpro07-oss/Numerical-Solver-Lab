@@ -162,43 +162,69 @@ def wrap_jacobian(
     return wrapped, counters
 
 
-def build_fixed_time_grid(t0: float, t_end: float, h: float, max_steps: int) -> np.ndarray:
-    """Build a time grid from ``t0`` to ``t_end`` with fixed step ``h``.
+class StepSizeResolutionError(ValueError):
+    """Raised when a step size cannot produce strictly increasing float64 time points."""
 
-    If ``(t_end - t0) / h`` is within ``1e-12`` relative tolerance of an integer ``n``,
-    an exact ``n``-step uniform grid is created with final point snapped to ``t_end``.
-    Otherwise, ``floor((t_end - t0) / h)`` full steps of ``h`` are taken followed by
-    one clipped step hitting ``t_end`` exactly.
+
+def build_fixed_time_grid(t0: float, t_end: float, h: float, max_steps: int) -> np.ndarray:
+    """Build a strictly increasing float64 time grid from ``t0`` to ``t_end``.
+
+    If ``h >= t_end - t0``, returns the single advancing step ``[t0, t_end]``.
+    Otherwise, creates either an exact uniform grid (when ``(t_end - t0) / h`` is
+    within ``1e-12`` relative tolerance of an integer) or ``floor((t_end - t0) / h)``
+    steps of ``h`` plus a clipped final step hitting ``t_end`` exactly.
+
+    Raises ``StepSizeResolutionError`` if floating-point rounding causes duplicate
+    timestamps, missing endpoints, or non-increasing steps.
     """
     h_val = validate_step_size(h)
     max_s = validate_max_steps(max_steps)
     span = t_end - t0
-    ratio = span / h_val
-    nearest = max(1, round(ratio))
 
-    if abs(ratio - nearest) <= 1e-12 * max(1.0, abs(ratio)):
-        n_steps = int(nearest)
-        if n_steps > max_s:
-            raise OverflowError(
-                f"Requested grid requires {n_steps} steps, exceeding max_steps={max_s}."
-            )
-        t_grid = t0 + np.arange(n_steps + 1, dtype=np.float64) * (span / n_steps)
-        t_grid[0] = t0
-        t_grid[-1] = t_end
-        return t_grid
+    if h_val >= span:
+        t_grid = np.array([t0, t_end], dtype=np.float64)
+    else:
+        ratio = span / h_val
+        nearest = round(ratio)
+        if nearest >= 1 and abs(ratio - nearest) <= 1e-12 * nearest:
+            n_steps = int(nearest)
+            if n_steps > max_s:
+                raise OverflowError(
+                    f"Requested grid requires {n_steps} steps, exceeding max_steps={max_s}."
+                )
+            t_grid = np.linspace(t0, t_end, n_steps + 1, dtype=np.float64)
+            t_grid[0] = t0
+            t_grid[-1] = t_end
+        else:
+            n_full = int(np.floor(ratio))
+            if n_full > max_s:
+                raise OverflowError(
+                    f"Requested grid requires {n_full} steps, exceeding max_steps={max_s}."
+                )
+            t_full = t0 + np.arange(n_full + 1, dtype=np.float64) * h_val
+            t_full[0] = t0
+            if t_full[-1] >= t_end or (t_end - t_full[-1]) <= 1e-12 * h_val:
+                t_full[-1] = t_end
+                t_grid = t_full
+            else:
+                total_steps = n_full + 1
+                if total_steps > max_s:
+                    raise OverflowError(
+                        f"Requested grid requires {total_steps} steps, exceeding max_steps={max_s}."
+                    )
+                t_grid = np.concatenate([t_full, np.array([t_end], dtype=np.float64)])
 
-    n_full = int(np.floor(ratio))
-    total_steps = n_full + 1
-    if total_steps > max_s:
-        raise OverflowError(
-            f"Requested grid requires {total_steps} steps, exceeding max_steps={max_s}."
+    if (
+        t_grid.size < 2
+        or t_grid[0] != t0
+        or t_grid[-1] != t_end
+        or not np.all(np.diff(t_grid) > 0.0)
+    ):
+        raise StepSizeResolutionError(
+            f"Step size h={h_val:.3e} cannot produce a strictly increasing float64 grid "
+            f"on [{t0!r}, {t_end!r}]."
         )
-    t_full = t0 + np.arange(n_full + 1, dtype=np.float64) * h_val
-    t_full[0] = t0
-    if t_end - t_full[-1] <= 1e-14 * max(1.0, abs(t_end)):
-        t_full[-1] = t_end
-        return t_full
-    return np.concatenate([t_full, np.array([t_end], dtype=np.float64)])
+    return t_grid
 
 
 def validate_time_grid(t_grid: Sequence[float] | np.ndarray, t0: float, t_end: float) -> np.ndarray:
@@ -210,8 +236,9 @@ def validate_time_grid(t_grid: Sequence[float] | np.ndarray, t0: float, t_end: f
         raise ValueError("t_grid must contain only finite values.")
     if not np.all(np.diff(arr) > 0.0):
         raise ValueError("t_grid must be strictly increasing.")
-    tol0 = 1e-12 * max(1.0, abs(t0))
-    tol1 = 1e-12 * max(1.0, abs(t_end))
+    span = t_end - t0
+    tol0 = 1e-12 * min(span, max(1.0, abs(t0)))
+    tol1 = 1e-12 * min(span, max(1.0, abs(t_end)))
     if abs(arr[0] - t0) > tol0 or abs(arr[-1] - t_end) > tol1:
         raise ValueError(
             f"t_grid endpoints ({arr[0]}, {arr[-1]}) must match t_span ({t0}, {t_end})."
@@ -219,6 +246,8 @@ def validate_time_grid(t_grid: Sequence[float] | np.ndarray, t0: float, t_end: f
     out = arr.copy()
     out[0] = t0
     out[-1] = t_end
+    if not np.all(np.diff(out) > 0.0):
+        raise ValueError("t_grid is not strictly increasing after endpoint normalization.")
     return out
 
 

@@ -7,30 +7,29 @@ Every number in this report is taken directly from the reproducible CSV tables i
 
 From `results/tables/experiment_metadata.json`:
 
-- **Timestamp (UTC)**: `2027-01-01T04:58:51Z` (CPU-only, `float64`)
+- **Timestamp (UTC)**: `2027-01-01T05:34:36Z` (CPU-only, `float64`)
 - **Platform**: `Linux-6.18.65-x86_64-with-glibc2.39` (`x86_64`)
 - **Python**: `3.12.16`
-- **Packages**: `numpy 2.6.0`, `scipy 1.18.1`, `matplotlib 3.11.2`, `sympy 1.14.0`, `pandas 3.1.2`
+- **Packages**: `numpy 2.6.0`, `scipy 1.18.1`, `matplotlib 3.11.2`, `sympy 1.14.0`, `pandas 3.1.2` (full snapshot in [`requirements-lock.txt`](../requirements-lock.txt))
 
-## 2. Symbolic Verification (SymPy)
+## 2. Symbolic & Algebraic Verification
 
 `tests/test_benchmarks_and_conservation.py::test_sympy_verify_analytical_solutions_and_jacobians`
-symbolically verifies zero residual (`sp.simplify(...) == 0`) for:
-
-- **Benchmark A**: $y(t) = y_0 e^{-\lambda t}$
-- **Benchmark B**: $y(t) = K / (1 + ((K - y_0)/y_0)e^{-rt})$
-- **Benchmark C**: Coupled harmonic oscillator trigonometric solution $(x(t), v(t))$
-- **Benchmark D**: Prothero–Robinson $y(t) = \cos t + (y_0 - 1)e^{-\lambda t}$
-- **Benchmark F**: Consecutive reactions $A \to B \to C$ (both $k_1 \neq k_2$ and degenerate $k_1 = k_2$)
-- **Benchmark G**: Exact implicit time integral $t(S)$ satisfying $\frac{dt}{dS} \cdot \frac{dS}{dt} = 1$
+symbolically verifies zero residual (`sp.simplify(...) == 0`) for closed-form solutions (A, B, C,
+D, F incl. degenerate $k_1 = k_2$), the Monod implicit time integral $t(S)$ (G), and analytical
+Jacobian expressions across Benchmarks A–G.
 
 In addition, `tests/test_adaptive_solver.py::test_dp54_butcher_tableau_order_conditions`
-algebraically verifies Dormand–Prince 5(4) row-sum consistency, FSAL equality (`A[6] == B5`),
-and order conditions through order 5 (`B5`) and order 4 (`B4`).
+numerically verifies in `float64` the Dormand–Prince 5(4) row-sum consistency, FSAL equality
+(`A[6] == B5`), all 17 Butcher rooted-tree order conditions (orders 1–5) for `DP54_B5`, and all 8
+order 1–4 conditions for `DP54_B4` (also confirming `DP54_B4` violates order-5 conditions).
+This floating-point algebraic check is distinct from a complete formal symbolic proof of nonlinear
+convergence for arbitrary ODE systems.
 
 ## 3. Observed vs. Theoretical Convergence Orders
 
-From `results/tables/convergence_orders.csv` (`h ∈ [0.00625, 0.1]`, max absolute error OLS fit):
+From `results/tables/convergence_orders.csv` (`h ∈ [0.00625, 0.1]` for `standard`,
+`h ∈ [0.00025, 0.002]` for `asymptotic_fine`, max absolute error OLS fit):
 
 | Benchmark | Method | Theoretical $p$ | Observed $p$ (max err) | $R^2$ | Observed $p$ (RMSE) | Deviation |
 |---|---|---|---|---|---|---|
@@ -46,12 +45,14 @@ From `results/tables/convergence_orders.csv` (`h ∈ [0.00625, 0.1]`, max absolu
 | B — Logistic Growth | `rk4` | 4 | 3.9725 | 0.99999 | 3.9742 | −0.0275 |
 | B — Logistic Growth | `backward_euler` | 1 | 1.0009 | 1.00000 | 0.9986 | +0.0009 |
 | B — Logistic Growth | `implicit_trapezoidal` | 2 | 1.9996 | 1.00000 | 1.9973 | −0.0004 |
-| C — Harmonic Oscillator | `forward_euler` | 1 | **1.3047** | 0.99261 | 1.2764 | **+0.3047** |
-| C — Harmonic Oscillator | `heun_method` | 2 | 2.0038 | 1.00000 | 2.0026 | +0.0038 |
-| C — Harmonic Oscillator | `midpoint_method` | 2 | 2.0038 | 1.00000 | 2.0026 | +0.0038 |
-| C — Harmonic Oscillator | `rk4` | 4 | 4.0020 | 1.00000 | 4.0013 | +0.0020 |
-| C — Harmonic Oscillator | `backward_euler` | 1 | **0.7388** | 0.98652 | 0.7984 | **−0.2612** |
-| C — Harmonic Oscillator | `implicit_trapezoidal` | 2 | 1.9979 | 1.00000 | 1.9982 | −0.0021 |
+| C — Harmonic (`standard`, pre-asymp.) | `forward_euler` | 1 | **1.3047** | 0.99261 | 1.2764 | **+0.3047** |
+| C — Harmonic (`asymptotic_fine`) | `forward_euler` | 1 | **1.0078** | 0.99999 | 1.0062 | +0.0078 |
+| C — Harmonic (`standard`) | `heun_method` | 2 | 2.0038 | 1.00000 | 2.0026 | +0.0038 |
+| C — Harmonic (`standard`) | `midpoint_method` | 2 | 2.0038 | 1.00000 | 2.0026 | +0.0038 |
+| C — Harmonic (`standard`) | `rk4` | 4 | 4.0020 | 1.00000 | 4.0013 | +0.0020 |
+| C — Harmonic (`standard`, pre-asymp.) | `backward_euler` | 1 | **0.7388** | 0.98652 | 0.7984 | **−0.2612** |
+| C — Harmonic (`asymptotic_fine`) | `backward_euler` | 1 | **0.9922** | 0.99999 | 0.9939 | −0.0078 |
+| C — Harmonic (`standard`) | `implicit_trapezoidal` | 2 | 1.9979 | 1.00000 | 1.9982 | −0.0021 |
 | F — Consecutive Rxns | `forward_euler` | 1 | 1.0182 | 0.99995 | 1.0100 | +0.0182 |
 | F — Consecutive Rxns | `heun_method` | 2 | 2.0262 | 0.99998 | 2.0241 | +0.0262 |
 | F — Consecutive Rxns | `midpoint_method` | 2 | 2.0262 | 0.99998 | 2.0241 | +0.0262 |
@@ -61,11 +62,14 @@ From `results/tables/convergence_orders.csv` (`h ∈ [0.00625, 0.1]`, max absolu
 | D — Prothero–Robinson ($y_0=1$, $h\lambda \in [12.5,200]$) | `backward_euler` | 1 | 0.9945 | 1.00000 | 0.9648 | −0.0055 |
 | D — Prothero–Robinson ($y_0=1$, $h\lambda \in [12.5,200]$) | `implicit_trapezoidal` | 2 | 2.0011 | 1.00000 | 2.0106 | +0.0011 |
 
-**Explanation of deviations on Benchmark C**: Over $[0, 10]$ with $\omega = 2\text{ rad/s}$, Forward
-Euler has $|R(i\omega h)| = \sqrt{1 + 4h^2} > 1$, so at coarse $h = 0.1$ amplitude grows
-exponentially (inflating the pre-asymptotic slope to `1.3047`). Backward Euler has
-$|R(i\omega h)| = 1/\sqrt{1 + 4h^2} < 1$, saturating error near the unit oscillation amplitude at
-coarse $h$ (flattening the slope to `0.7388`). Both approach $p = 1$ as $h \to 0$.
+**Pre-asymptotic vs. asymptotic behavior on Benchmark C**: Over $[0, 10]$ with $\omega = 2\text{ rad/s}$
+and coarse $h \in [0.00625, 0.1]$, Forward Euler has $|R(i\omega h)| = \sqrt{1 + 4h^2} > 1$, so
+amplitude grows exponentially (inflating the pre-asymptotic slope to `1.3047`). Backward Euler has
+$|R(i\omega h)| = 1/\sqrt{1 + 4h^2} < 1$, saturating error near the unit oscillation amplitude
+(flattening the slope to `0.7388`). Refining to $h \in [2.5 \times 10^{-4}, 2 \times 10^{-3}]$
+(`asymptotic_fine`) recovers exact first-order scaling: `1.0078` (Forward Euler, $R^2 = 0.999995$)
+and `0.9922` (Backward Euler, $R^2 = 0.999995$). The coarse sweep is intentionally retained as an
+educational example of pre-asymptotic curvature.
 
 See Figure 3 (`results/figures/fig03_convergence_loglog.png`).
 

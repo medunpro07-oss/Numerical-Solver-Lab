@@ -174,18 +174,24 @@ def dormand_prince_54(
     if h_min_val > h_max_val:
         raise ValueError(f"h_min ({h_min_val}) cannot exceed h_max ({h_max_val}).")
 
-    if not (0.0 < safety < 1.0):
-        raise ValueError(f"safety must lie in (0, 1), got {safety}.")
-    if not (0.0 < min_factor < 1.0):
-        raise ValueError(f"min_factor must lie in (0, 1), got {min_factor}.")
-    if max_factor <= 1.0:
-        raise ValueError(f"max_factor must be > 1, got {max_factor}.")
+    safety_val = float(safety)
+    if not np.isfinite(safety_val) or not (0.0 < safety_val < 1.0):
+        raise ValueError(f"safety must be finite and lie in (0, 1), got {safety}.")
+    min_factor_val = float(min_factor)
+    if not np.isfinite(min_factor_val) or not (0.0 < min_factor_val < 1.0):
+        raise ValueError(f"min_factor must be finite and lie in (0, 1), got {min_factor}.")
+    max_factor_val = float(max_factor)
+    if not np.isfinite(max_factor_val) or max_factor_val <= 1.0:
+        raise ValueError(f"max_factor must be finite and > 1, got {max_factor}.")
 
     rhs, counters = wrap_rhs(f, dim, is_scalar)
     start_time = time.perf_counter()
 
-    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
-        k1 = rhs(t0, y0_vec)
+    try:
+        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+            k1 = rhs(t0, y0_vec)
+    except OverflowError:
+        k1 = np.full(dim, np.nan, dtype=np.float64)
     if not np.all(np.isfinite(k1)):
         return ODESolution(
             t=np.array([t0], dtype=np.float64),
@@ -205,6 +211,9 @@ def dormand_prince_54(
 
     if h0 is None:
         h = _select_initial_step(rhs, t0, y0_vec, k1, rtol_val, atol_vec, h_min_val, h_max_val)
+        if t0 + h <= t0:
+            # Lift heuristic initial step above float64 ULP at large |t0| if h_max permits.
+            h = min(h_max_val, span, max(h, 4.0 * float(np.spacing(t0))))
     else:
         h = float(h0)
         if not np.isfinite(h) or h <= 0.0:
@@ -221,11 +230,10 @@ def dormand_prince_54(
     n_steps = 0
     n_rejected = 0
     prev_rejected = False
-    t_tol = 1e-14 * max(1.0, abs(t_end))
     stages = np.empty((7, dim), dtype=np.float64)
 
-    while t < t_end - t_tol:
-        if n_steps + n_rejected >= max_steps:
+    while t < t_end:
+        if n_steps + n_rejected >= max_s:
             return ODESolution(
                 t=np.asarray(t_hist, dtype=np.float64),
                 y=format_solution_y(np.vstack(y_hist), is_scalar),
@@ -245,12 +253,26 @@ def dormand_prince_54(
                 metadata={"order": 5, "embedded_order": 4, "rtol": rtol_val},
             )
 
-        h_trial = min(h, h_max_val, t_end - t)
-        hitting_end = (t + h_trial) >= (t_end - t_tol)
-        if hitting_end:
-            h_trial = t_end - t
+        remaining = t_end - t
+        h_trial = min(h, h_max_val, remaining)
 
-        if h_trial < h_min_val and not hitting_end:
+        if remaining <= h_max_val and (h_trial == remaining or t + h_trial >= t_end):
+            t_cand = t_end
+            hitting_end = True
+        else:
+            t_cand = t + h_trial
+            hitting_end = False
+            if t_cand > t_end:
+                t_cand = float(np.nextafter(t_end, t)) if remaining > h_max_val else t_end
+                hitting_end = t_cand == t_end
+
+        # Guarantee strict h_max compliance even after float64 rounding at large |t|.
+        if t_cand - t > h_max_val:
+            t_cand = float(np.nextafter(t_cand, t))
+            hitting_end = t_cand == t_end
+
+        h_actual = t_cand - t
+        if t_cand <= t or h_actual <= 0.0:
             return ODESolution(
                 t=np.asarray(t_hist, dtype=np.float64),
                 y=format_solution_y(np.vstack(y_hist), is_scalar),
@@ -258,7 +280,27 @@ def dormand_prince_54(
                 success=False,
                 status="step_size_too_small",
                 message=(
-                    f"Required step size h={h_trial:.3e} dropped below "
+                    f"Step size h={h_trial:.3e} cannot advance float64 time at t={t!r} "
+                    f"(ULP={float(np.spacing(t)):.3e})."
+                ),
+                nfev=counters["nfev"],
+                n_steps=n_steps,
+                n_rejected=n_rejected,
+                step_sizes=np.asarray(step_sizes, dtype=np.float64),
+                error_estimates=np.asarray(err_ests, dtype=np.float64),
+                runtime_s=time.perf_counter() - start_time,
+                metadata={"order": 5, "embedded_order": 4, "rtol": rtol_val},
+            )
+
+        if h_actual < h_min_val and not hitting_end:
+            return ODESolution(
+                t=np.asarray(t_hist, dtype=np.float64),
+                y=format_solution_y(np.vstack(y_hist), is_scalar),
+                method="dormand_prince_54",
+                success=False,
+                status="step_size_too_small",
+                message=(
+                    f"Required step size h={h_actual:.3e} dropped below "
                     f"h_min={h_min_val:.3e} at t={t:.6g}."
                 ),
                 nfev=counters["nfev"],
@@ -274,11 +316,15 @@ def dormand_prince_54(
         stage_ok = True
         with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
             for s_idx in range(1, 7):
-                y_stage = y + h_trial * (DP54_A[s_idx, :s_idx] @ stages[:s_idx])
+                y_stage = y + h_actual * (DP54_A[s_idx, :s_idx] @ stages[:s_idx])
                 if not np.all(np.isfinite(y_stage)):
                     stage_ok = False
                     break
-                k_stage = rhs(t + DP54_C[s_idx] * h_trial, y_stage)
+                try:
+                    k_stage = rhs(t + DP54_C[s_idx] * h_actual, y_stage)
+                except OverflowError:
+                    stage_ok = False
+                    break
                 if not np.all(np.isfinite(k_stage)):
                     stage_ok = False
                     break
@@ -287,8 +333,8 @@ def dormand_prince_54(
         if not stage_ok:
             n_rejected += 1
             prev_rejected = True
-            h_new = h_trial * min_factor
-            if h_new < h_min_val:
+            h_new = h_actual * min_factor_val
+            if h_new < h_min_val or t + h_new <= t:
                 return ODESolution(
                     t=np.asarray(t_hist, dtype=np.float64),
                     y=format_solution_y(np.vstack(y_hist), is_scalar),
@@ -310,15 +356,15 @@ def dormand_prince_54(
             h = h_new
             continue
 
-        # 5th-order candidate solution (FSAL: stages[6] = f(t + h_trial, y5)).
+        # 5th-order candidate solution (FSAL: stages[6] = f(t + h_actual, y5)).
         with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
-            y_new = y + h_trial * (DP54_B5 @ stages)
-            err_vec = h_trial * (DP54_E @ stages)
+            y_new = y + h_actual * (DP54_B5 @ stages)
+            err_vec = h_actual * (DP54_E @ stages)
 
         if not (np.all(np.isfinite(y_new)) and np.all(np.isfinite(err_vec))):
             n_rejected += 1
             prev_rejected = True
-            h = h_trial * min_factor
+            h = h_actual * min_factor_val
             continue
 
         scale = atol_vec + rtol_val * np.maximum(np.abs(y), np.abs(y_new))
@@ -326,31 +372,30 @@ def dormand_prince_54(
 
         if err_norm <= 1.0:
             # Accept step and reuse stages[6] as next step's k1 (FSAL).
-            t_next = t_end if hitting_end else (t + h_trial)
-            t = t_next
+            t = t_cand
             y = y_new
             k1 = stages[6].copy()
             n_steps += 1
             t_hist.append(t)
             y_hist.append(y.copy())
-            step_sizes.append(h_trial)
+            step_sizes.append(h_actual)
             err_ests.append(err_norm)
 
             if err_norm == 0.0:
-                factor = max_factor
+                factor = max_factor_val
             else:
-                factor = min(max_factor, max(min_factor, safety * err_norm ** (-0.2)))
+                factor = min(max_factor_val, max(min_factor_val, safety_val * err_norm ** (-0.2)))
             if prev_rejected:
                 factor = min(factor, 1.0)
             prev_rejected = False
-            h = min(h_trial * factor, h_max_val)
+            h = min(h_actual * factor, h_max_val)
         else:
             # Reject step; DO NOT update k1 (must keep f(t, y) at current state).
             n_rejected += 1
             prev_rejected = True
-            factor = max(min_factor, safety * err_norm ** (-0.2))
-            h_new = h_trial * factor
-            if h_new < h_min_val:
+            factor = max(min_factor_val, safety_val * err_norm ** (-0.2))
+            h_new = h_actual * factor
+            if h_new < h_min_val or t + h_new <= t:
                 return ODESolution(
                     t=np.asarray(t_hist, dtype=np.float64),
                     y=format_solution_y(np.vstack(y_hist), is_scalar),
@@ -359,6 +404,7 @@ def dormand_prince_54(
                     status="step_size_too_small",
                     message=(
                         f"Rejected step shrunk h={h_new:.3e} below h_min={h_min_val:.3e} "
+                        f"or float64 ULP={float(np.spacing(t)):.3e} "
                         f"at t={t:.6g} (err_norm={err_norm:.3e})."
                     ),
                     nfev=counters["nfev"],
@@ -370,6 +416,23 @@ def dormand_prince_54(
                     metadata={"order": 5, "embedded_order": 4, "rtol": rtol_val},
                 )
             h = h_new
+
+    if n_steps < 1 or t_hist[-1] != t_end:
+        return ODESolution(
+            t=np.asarray(t_hist, dtype=np.float64),
+            y=format_solution_y(np.vstack(y_hist), is_scalar),
+            method="dormand_prince_54",
+            success=False,
+            status="step_size_too_small",
+            message=f"Integration terminated at t={t_hist[-1]!r} without reaching t_end={t_end!r}.",
+            nfev=counters["nfev"],
+            n_steps=n_steps,
+            n_rejected=n_rejected,
+            step_sizes=np.asarray(step_sizes, dtype=np.float64),
+            error_estimates=np.asarray(err_ests, dtype=np.float64),
+            runtime_s=time.perf_counter() - start_time,
+            metadata={"order": 5, "embedded_order": 4, "rtol": rtol_val},
+        )
 
     return ODESolution(
         t=np.asarray(t_hist, dtype=np.float64),

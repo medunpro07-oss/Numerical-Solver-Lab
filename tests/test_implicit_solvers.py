@@ -121,3 +121,41 @@ def test_implicit_newton_failure_reported_cleanly():
     sol = backward_euler(f, (0.0, 1.0), 1.0, h=0.5, newton_max_iter=1, damping=False)
     assert not sol.success
     assert sol.status == "newton_failure"
+
+
+@pytest.mark.parametrize(
+    "name,solver",
+    [
+        ("backward_euler", backward_euler),
+        ("implicit_trapezoidal", implicit_trapezoidal),
+    ],
+)
+def test_implicit_large_time_and_unrepresentable_step(name: str, solver):
+    t0 = 1e12
+    t_end = t0 + 1e-3
+    sol = solver(lambda t, y: 1.0, (t0, t_end), 0.0, h=1.0)
+    assert sol.success
+    assert sol.n_steps == 1
+    assert sol.t[0] == t0 and sol.t[-1] == t_end
+    assert np.all(np.diff(sol.t) > 0.0)
+    assert sol.step_sizes is not None and np.all(sol.step_sizes > 0.0)
+    assert sol.y[-1] == pytest.approx(t_end - t0, rel=1e-12)
+
+    sol_multi = solver(lambda t, y: 1.0, (t0, t_end), 0.0, h=2e-4)
+    assert sol_multi.success and sol_multi.n_steps >= 2
+    assert sol_multi.t[0] == t0 and sol_multi.t[-1] == t_end
+    assert np.all(np.diff(sol_multi.t) > 0.0)
+    assert sol_multi.y[-1] == pytest.approx(t_end - t0, rel=1e-12)
+
+    for h_bad in [1e-5, 1e-4]:
+        sol_bad = solver(lambda t, y: 1.0, (t0, t_end), 0.0, h=h_bad)
+        assert not sol_bad.success, f"{name} silently succeeded with h={h_bad}"
+        assert sol_bad.status == "step_size_too_small"
+
+    with pytest.raises(ValueError):
+        solver(
+            lambda t, y: 1.0,
+            (1e12 + 0.2, 1e12 + 0.5),
+            0.0,
+            t_grid=[1e12, 1e12 + 0.2, 1e12 + 0.5],
+        )

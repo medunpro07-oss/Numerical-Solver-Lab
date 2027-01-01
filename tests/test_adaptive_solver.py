@@ -19,22 +19,57 @@ from numerical_solver_lab.solvers import DP54_A, DP54_B4, DP54_B5, DP54_C
 
 
 def test_dp54_butcher_tableau_order_conditions():
+    """Verify algebraic Butcher rooted-tree order conditions in float64.
+
+    Checks row-sum consistency, FSAL equality, all 17 order 1-5 conditions for
+    DP54_B5, and all 8 order 1-4 conditions for DP54_B4 (plus verifies DP54_B4
+    does not satisfy order 5). Note: numerical floating-point verification of
+    algebraic tableau equations is distinct from a formal symbolic proof of
+    nonlinear convergence for arbitrary ODEs.
+    """
     # Row-sum consistency: sum_j A_{ij} = c_i
     np.testing.assert_allclose(np.sum(DP54_A, axis=1), DP54_C, atol=1e-15)
     # FSAL property: last row of A equals B5
     np.testing.assert_allclose(DP54_A[6], DP54_B5, atol=1e-15)
 
-    # Order conditions up to order 5 for B5 and order 4 for B4.
-    for b, max_p in [(DP54_B5, 5), (DP54_B4, 4)]:
-        assert np.isclose(np.sum(b), 1.0, atol=1e-15)
-        for q in range(2, max_p + 1):
-            assert np.isclose(b @ (DP54_C ** (q - 1)), 1.0 / q, atol=1e-14)
-        # Order 3 bush condition: b^T A c = 1/6
-        assert np.isclose(b @ (DP54_A @ DP54_C), 1.0 / 6.0, atol=1e-14)
-        # Order 4 conditions
-        assert np.isclose(b @ (DP54_C * (DP54_A @ DP54_C)), 1.0 / 8.0, atol=1e-14)
-        assert np.isclose(b @ (DP54_A @ (DP54_C**2)), 1.0 / 12.0, atol=1e-14)
-        assert np.isclose(b @ (DP54_A @ (DP54_A @ DP54_C)), 1.0 / 24.0, atol=1e-14)
+    a_mat, c = DP54_A, DP54_C
+    ac = a_mat @ c
+    ac2 = a_mat @ (c**2)
+    ac3 = a_mat @ (c**3)
+    a2c = a_mat @ ac
+    a2c2 = a_mat @ ac2
+    a3c = a_mat @ a2c
+    ac_ac = a_mat @ (c * ac)
+
+    order_1_to_4 = [
+        (np.ones_like(c), 1.0),
+        (c, 1.0 / 2.0),
+        (c**2, 1.0 / 3.0),
+        (ac, 1.0 / 6.0),
+        (c**3, 1.0 / 4.0),
+        (c * ac, 1.0 / 8.0),
+        (ac2, 1.0 / 12.0),
+        (a2c, 1.0 / 24.0),
+    ]
+    order_5 = [
+        (c**4, 1.0 / 5.0),
+        ((c**2) * ac, 1.0 / 10.0),
+        (c * ac2, 1.0 / 15.0),
+        (c * a2c, 1.0 / 30.0),
+        (ac**2, 1.0 / 20.0),
+        (ac3, 1.0 / 20.0),
+        (ac_ac, 1.0 / 40.0),
+        (a2c2, 1.0 / 60.0),
+        (a3c, 1.0 / 120.0),
+    ]
+
+    for vec, target in order_1_to_4 + order_5:
+        assert np.isclose(DP54_B5 @ vec, target, atol=1e-14)
+    for vec, target in order_1_to_4:
+        assert np.isclose(DP54_B4 @ vec, target, atol=1e-14)
+    # Embedded 4th-order weights must NOT satisfy all 5th-order conditions.
+    b4_ord5_max_res = max(abs(float(DP54_B4 @ vec) - target) for vec, target in order_5)
+    assert b4_ord5_max_res > 1e-4
 
 
 def test_tolerance_error_monotonicity():
@@ -107,3 +142,74 @@ def test_adaptive_invalid_inputs():
         dormand_prince_54(f, (0.0, 1.0), 1.0, safety=1.0)
     with pytest.raises(ValueError):
         dormand_prince_54(f, (0.0, 1.0), 1.0, h_min=1.0, h_max=0.5)
+
+
+@pytest.mark.parametrize("bad_val", [np.nan, np.inf, -np.inf])
+def test_adaptive_rejects_nonfinite_controller_parameters(bad_val: float):
+    f = lambda t, y: -y  # noqa: E731
+    with pytest.raises(ValueError):
+        dormand_prince_54(f, (0.0, 1.0), 1.0, max_factor=bad_val)
+    with pytest.raises(ValueError):
+        dormand_prince_54(f, (0.0, 1.0), 1.0, min_factor=bad_val)
+    with pytest.raises(ValueError):
+        dormand_prince_54(f, (0.0, 1.0), 1.0, safety=bad_val)
+    with pytest.raises(ValueError):
+        dormand_prince_54(f, (0.0, 1.0), 1.0, rtol=bad_val)
+    with pytest.raises(ValueError):
+        dormand_prince_54(f, (0.0, 1.0), 1.0, atol=bad_val)
+    with pytest.raises(ValueError):
+        dormand_prince_54(f, (0.0, 1.0), 1.0, h0=bad_val)
+    with pytest.raises(ValueError):
+        dormand_prince_54(f, (0.0, 1.0), 1.0, h_min=bad_val)
+    with pytest.raises(ValueError):
+        dormand_prince_54(f, (0.0, 1.0), 1.0, h_max=bad_val)
+
+
+def test_adaptive_large_absolute_time_short_interval_regression():
+    t0 = 1e12
+    t_end = t0 + 1e-3
+    sol = dormand_prince_54(lambda t, y: 1.0, (t0, t_end), 0.0)
+    assert sol.success
+    assert sol.n_steps >= 1
+    assert sol.t.size == sol.n_steps + 1
+    assert sol.t[0] == t0
+    assert sol.t[-1] == t_end
+    assert np.all(np.diff(sol.t) > 0.0)
+    assert sol.step_sizes is not None
+    assert sol.step_sizes.size == sol.n_steps
+    assert np.all(sol.step_sizes > 0.0)
+    assert sol.y[-1] == pytest.approx(t_end - t0, rel=1e-12)
+
+
+def test_adaptive_unrepresentable_step_fails_explicitly():
+    t0 = 1e12
+    t_end = t0 + 1e-3
+    # ULP at 1e12 in float64 is ~1.22e-4; h_max=1e-5 cannot advance t0.
+    sol = dormand_prince_54(
+        lambda t, y: 1.0,
+        (t0, t_end),
+        0.0,
+        h0=1e-5,
+        h_min=1e-12,
+        h_max=1e-5,
+    )
+    assert not sol.success
+    assert sol.status == "step_size_too_small"
+
+
+@pytest.mark.parametrize(
+    "t_span,h_max",
+    [
+        ((0.0, 1.0 + 1e-15), 0.5),
+        ((1e12, 1e12 + 5e-3), 1e-3),
+    ],
+)
+def test_adaptive_endpoint_clipping_respects_h_max(t_span: tuple[float, float], h_max: float):
+    sol = dormand_prince_54(lambda t, y: 1.0, t_span, 0.0, h0=h_max, h_max=h_max)
+    assert sol.success
+    assert sol.t[0] == t_span[0]
+    assert sol.t[-1] == t_span[1]
+    assert sol.n_steps >= 1
+    assert np.all(np.diff(sol.t) > 0.0)
+    assert sol.step_sizes is not None
+    assert np.all(sol.step_sizes <= h_max)

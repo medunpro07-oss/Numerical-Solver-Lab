@@ -27,10 +27,11 @@ for scientific integrity.
    Solvers return states only at taken/requested grid nodes; they do not include continuous
    polynomial interpolants (dense output) or zero-crossing root events (e.g., substrate depletion
    threshold time).
-6. **Single-precision/overflow edge cases**:
-   All arithmetic uses IEEE-754 `float64`. Ultra-stiff eigenvalues beyond float64 range or
-   exponentially growing modes can overflow; solvers trap nonfinite values and return
-   `success=False` rather than crashing.
+6. **Floating-point precision & overflow edge cases**:
+   All arithmetic uses IEEE-754 `float64`. When a requested step size is smaller than the local
+   time-coordinate ULP (e.g., at `t0 = 1e12`, $\text{ULP} \approx 1.22 \times 10^{-4}$), solvers
+   refuse to emit duplicate timestamps and return `success=False` (`status="step_size_too_small"`).
+   Ultra-stiff eigenvalues or growing modes that overflow are trapped as `status="nonfinite"`.
 
 ## 2. Numerical & Floating-Point Findings
 
@@ -38,10 +39,12 @@ for scientific integrity.
    While `implicit_trapezoidal` conserves quadratic energy near machine precision
    ($|E - E_0|/E_0 \approx 3.1 \times 10^{-15}$ over $t \in [0, 100]$ at $h=0.05$), its dispersion
    error still causes a cumulative phase lag of $-0.166\text{ rad}$.
-2. **Non-stiff pre-asymptotic order deviations on oscillatory systems**:
-   On Benchmark C over $[0, 10]$ with $h \in [0.00625, 0.1]$, Forward Euler's empirical order
-   appears inflated (`1.30`) due to exponential amplitude blow-up at coarse $h$, while Backward
-   Euler's appears reduced (`0.74`) due to amplitude saturation toward zero at coarse $h$.
+2. **Pre-asymptotic vs. asymptotic order on oscillatory systems**:
+   On Benchmark C over $[0, 10]$ with coarse $h \in [0.00625, 0.1]$, Forward Euler's empirical order
+   appears inflated (`1.30`) due to exponential amplitude blow-up, while Backward Euler's appears
+   reduced (`0.74`) due to amplitude saturation toward zero. Refining to
+   $h \in [2.5 \times 10^{-4}, 2 \times 10^{-3}]$ (`asymptotic_fine`) recovers theoretical order 1
+   (`1.0078` FE, `0.9922` BE, $R^2 > 0.99999$).
 3. **Forward finite-difference Jacobian scaling error**:
    Using perturbation $\delta_j = \varepsilon_{\text{mach}}^{1/2} \max(1, |x_j|)$ causes exact
    $O(k_2 \delta) = 0.447$ error (`rtol ≈ 3.7 × 10^-4`) on Robertson's quadratic term $k_2 y_2^2$

@@ -333,6 +333,8 @@ def fig03_convergence_loglog() -> None:
     for ax, bid, regime, title in panels:
         sub = detail[(detail["benchmark_id"] == bid) & (detail["regime"] == regime)]
         ord_sub = orders[(orders["benchmark_id"] == bid) & (orders["regime"] == regime)]
+        fine_sub = detail[(detail["benchmark_id"] == bid) & (detail["regime"] == "asymptotic_fine")]
+        fine_ord = orders[(orders["benchmark_id"] == bid) & (orders["regime"] == "asymptotic_fine")]
         for method in [
             "forward_euler",
             "backward_euler",
@@ -345,37 +347,54 @@ def fig03_convergence_loglog() -> None:
             if m_df.empty:
                 continue
             o_row = ord_sub[ord_sub["method"] == method]
-            slope_txt = (
-                f" (obs. {o_row['observed_order_max_err'].iloc[0]:.2f})" if not o_row.empty else ""
-            )
+            f_df = fine_sub[fine_sub["method"] == method].sort_values("h")
+            f_row = fine_ord[fine_ord["method"] == method]
+            if not f_df.empty and not f_row.empty and not o_row.empty:
+                slope_txt = (
+                    f" (pre {o_row['observed_order_max_err'].iloc[0]:.2f}"
+                    f" → fine {f_row['observed_order_max_err'].iloc[0]:.2f})"
+                )
+                combined_h = np.concatenate([f_df["h"].to_numpy(), m_df["h"].to_numpy()])
+                combined_e = np.concatenate(
+                    [f_df["max_abs_error"].to_numpy(), m_df["max_abs_error"].to_numpy()]
+                )
+            else:
+                slope_txt = (
+                    f" (obs. {o_row['observed_order_max_err'].iloc[0]:.2f})"
+                    if not o_row.empty
+                    else ""
+                )
+                combined_h = m_df["h"].to_numpy()
+                combined_e = m_df["max_abs_error"].to_numpy()
             ax.loglog(
-                m_df["h"],
-                m_df["max_abs_error"],
+                combined_h,
+                combined_e,
                 marker=markers[method],
                 color=PALETTE[method],
                 lw=1.5,
-                ms=5,
+                ms=4.5,
                 label=f"{LABELS[method]}{slope_txt}",
             )
 
         # Reference guide slopes O(h), O(h^2), O(h^4)
-        h_ref = np.array([0.008, 0.08])
+        h_ref = np.array([0.0005, 0.08]) if bid == "C" else np.array([0.008, 0.08])
         ax.loglog(h_ref, 0.4 * h_ref, "k:", lw=0.8, alpha=0.5)
-        ax.loglog(h_ref, 0.08 * h_ref**2, "k--", lw=0.8, alpha=0.5)
-        ax.loglog(h_ref, 0.02 * h_ref**4, "k-.", lw=0.8, alpha=0.5)
+        h_ref_hi = np.array([0.008, 0.08])
+        ax.loglog(h_ref_hi, 0.08 * h_ref_hi**2, "k--", lw=0.8, alpha=0.5)
+        ax.loglog(h_ref_hi, 0.02 * h_ref_hi**4, "k-.", lw=0.8, alpha=0.5)
         ax.set_title(title)
         ax.set_xlabel("Step size h")
         ax.set_ylabel("Max absolute error")
         ax.grid(True, which="both", alpha=0.22)
-        ax.legend(frameon=True, fontsize=6.9, loc="lower right")
+        ax.legend(frameon=True, fontsize=6.5 if bid == "C" else 6.9, loc="lower right")
 
     fig.tight_layout(rect=[0, 0.03, 1, 0.96])
     fig.text(
         0.5,
         0.006,
         (
-            "Caption: Empirical OLS slopes (inset legend) match theoretical orders p = 1, 2, 4 "
-            "across Benchmarks A, B, C, and F. Dashed guides show h, h², and h⁴ slopes."
+            "Caption: Empirical OLS slopes match theoretical orders p = 1, 2, 4. On (C), FE/BE "
+            "extend to h = 2.5×10⁻⁴ to show recovery of slope 1 from pre-asymptotic curvature."
         ),
         ha="center",
         fontsize=8.2,

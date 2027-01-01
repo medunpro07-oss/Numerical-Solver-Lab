@@ -76,6 +76,45 @@ def test_sympy_verify_analytical_solutions_and_jacobians():
     ds_dt = -(mu_max * S / (Ks + S)) * X_of_S / Yxs
     assert sp.simplify(sp.diff(t_of_S, S) * ds_dt - 1) == 0
 
+    # Symbolic Jacobian verification for Benchmarks B, C, E, F, G (plus A, D)
+    y_sym = sp.Symbol("y", real=True)
+    assert sp.simplify(sp.diff(-lam * y_sym, y_sym) - (-lam)) == 0
+    assert sp.simplify(sp.diff(r * y_sym * (1 - y_sym / K), y_sym) - r * (1 - 2 * y_sym / K)) == 0
+    assert sp.simplify(sp.diff(-lam * (y_sym - sp.cos(t)) - sp.sin(t), y_sym) - (-lam)) == 0
+
+    x_s, v_s = sp.symbols("x_s v_s", real=True)
+    j_c = sp.Matrix([v_s, -(omega**2) * x_s]).jacobian([x_s, v_s])
+    assert j_c == sp.Matrix([[0, 1], [-(omega**2), 0]])
+
+    k3, y1, y2, y3 = sp.symbols("k3 y1 y2 y3", positive=True)
+    j_e = sp.Matrix(
+        [
+            -k1 * y1 + k3 * y2 * y3,
+            k1 * y1 - sp.Symbol("k2", positive=True) * y2**2 - k3 * y2 * y3,
+            sp.Symbol("k2", positive=True) * y2**2,
+        ]
+    ).jacobian([y1, y2, y3])
+    k2_s = sp.Symbol("k2", positive=True)
+    expected_j_e = sp.Matrix(
+        [
+            [-k1, k3 * y3, k3 * y2],
+            [k1, -2 * k2_s * y2 - k3 * y3, -k3 * y2],
+            [0, 2 * k2_s * y2, 0],
+        ]
+    )
+    assert sp.simplify(j_e - expected_j_e) == sp.zeros(3, 3)
+
+    ca_s, cb_s, cc_s = sp.symbols("ca_s cb_s cc_s", real=True)
+    j_f = sp.Matrix([-k1 * ca_s, k1 * ca_s - k2 * cb_s, k2 * cb_s]).jacobian([ca_s, cb_s, cc_s])
+    assert j_f == sp.Matrix([[-k1, 0, 0], [k1, -k2, 0], [0, k2, 0]])
+
+    x_b, s_b = sp.symbols("x_b s_b", positive=True)
+    mu_s = mu_max * s_b / (Ks + s_b)
+    dmu_ds = mu_max * Ks / (Ks + s_b) ** 2
+    j_g = sp.Matrix([mu_s * x_b, -(mu_s / Yxs) * x_b]).jacobian([x_b, s_b])
+    expected_j_g = sp.Matrix([[mu_s, x_b * dmu_ds], [-mu_s / Yxs, -(x_b / Yxs) * dmu_ds]])
+    assert sp.simplify(j_g - expected_j_g) == sp.zeros(2, 2)
+
 
 def test_consecutive_reactions_degenerate_case():
     prob = consecutive_reactions(k1=0.7, k2=0.7, c_a0=1.2, c_b0=0.3, c_c0=0.1, t_span=(0.0, 6.0))

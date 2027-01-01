@@ -127,9 +127,14 @@ For every algorithm implemented in `src/numerical_solver_lab/`, this reference p
            factor = max(0.2, 0.9 * err**(-0.2))
        h = min(h_trial * factor, h_max)
    ```
-4. **Implementation**: Exact tableaus stored at module scope in `solvers/adaptive.py` and verified
-   algebraically in `tests/test_adaptive_solver.py`. Includes automatic initial step selection,
-   nonfinite stage rejection, `h_min` and `max_steps` termination, and exact endpoint clipping.
+4. **Implementation**: Exact tableaus stored at module scope in `solvers/adaptive.py`. All 17
+   order 1–5 Butcher rooted-tree equations for `DP54_B5` and all 8 order 1–4 equations for
+   `DP54_B4` are numerically checked in `float64` in `tests/test_adaptive_solver.py` (algebraic
+   tableau verification, distinct from a formal symbolic proof of nonlinear convergence). Includes
+   finite-value validation of all controller parameters, automatic initial step selection,
+   nonfinite stage rejection, `h_min` and `max_steps` termination, exact `while t < t_end`
+   floating-point-aware endpoint clipping respecting `h_max`, and explicit `step_size_too_small`
+   failures when a step cannot advance IEEE-754 `float64` time.
 5. **Expected Convergence Order**: Propagated solution is **5th order** ($p=5$), error estimator
    is 4th order ($\hat{p}=4$). Error scales nearly linearly with `rtol` across 7 orders of magnitude.
 6. **Limitations & Use Cases**: Recommended default for non-stiff ODEs (e.g., Benchmarks A, B, C, F, G).

@@ -11,6 +11,7 @@ import numpy as np
 from numerical_solver_lab.solvers.base import (
     ArrayLike,
     ODESolution,
+    StepSizeResolutionError,
     build_fixed_time_grid,
     format_solution_y,
     normalize_initial_state,
@@ -42,14 +43,19 @@ def _run_explicit_fixed_step(
     start_time = time.perf_counter()
     try:
         t_grid = build_fixed_time_grid(t0, t_end, h, max_s)
-    except OverflowError as exc:
+    except (OverflowError, StepSizeResolutionError) as exc:
         runtime_s = time.perf_counter() - start_time
+        status = (
+            "step_size_too_small"
+            if isinstance(exc, StepSizeResolutionError)
+            else "max_steps_exceeded"
+        )
         return ODESolution(
             t=np.array([t0], dtype=np.float64),
             y=format_solution_y(y0_vec.reshape(1, -1), is_scalar),
             method=method_name,
             success=False,
-            status="max_steps_exceeded",
+            status=status,
             message=str(exc),
             nfev=0,
             n_steps=0,

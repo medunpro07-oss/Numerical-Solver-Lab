@@ -22,6 +22,7 @@ verification evidence, and unresolved issues so execution can resume cleanly if 
 - [x] Phase 7: Create educational reconstruction pathway (`learning/`) and executable notebooks (`notebooks/`)
 - [x] Phase 8: Write comprehensive research documentation (`docs/` and `README.md`) grounded in measured results
 - [x] Phase 9: Apply independent scientific review fixes, regenerate cleanly with zero warnings, and run full verification
+- [x] Phase 10: Qualification corrective patch — float64 endpoint/grid invariants, nonfinite controller guards, 17-condition DP5(4) tableau test, SymPy Jacobians A–G, harmonic `asymptotic_fine` sweep, and `requirements-lock.txt`
 
 ## Key Design Decisions & Assumptions
 
@@ -30,14 +31,15 @@ verification evidence, and unresolved issues so execution can resume cleanly if 
 3. **Scalar and vector normalization**: Solvers accept either scalar initial states (`float` / 0D array) or 1D vectors `(d,)`, returning solution array `y` of shape `(N,)` for scalar problems and `(N, d)` for vector problems.
 4. **Damped Newton–Raphson**: Implicit step solvers solve nonlinear residuals with backtracking Armijo line search, reusing the accepted trial residual evaluation on the next iteration and supporting both user-supplied analytical Jacobians and central/forward finite-difference Jacobians.
 5. **Parameter provenance**: Benchmark G (Monod batch bioreactor) explicitly marks parameters (`mu_max=0.4 h^-1`, `K_s=0.5 g/L`, `Y_xs=0.5 g/g`) as illustrative textbook values rather than experimentally validated industrial parameters.
+6. **Floating-point endpoint contract**: Successful integrations guarantee `t_grid.size >= 2`, `n_steps >= 1`, exact endpoints `t[0] == t0` and `t[-1] == t_end`, strict monotonicity (`np.diff(t) > 0`), and `step_sizes <= h_max` for adaptive stepping; unrepresentable steps return `success=False, status="step_size_too_small"`.
 
 ## Verification Evidence
 
-- **Clean experiment regeneration**: `MPLBACKEND=Agg .venv/bin/python experiments/run_all.py` completed with exit code 0 and zero warnings (`2027-01-01T04:58:51Z`), producing 11 CSV tables + `experiment_metadata.json` and 9 PNG/SVG figure pairs (18 files).
-- **Review fixes applied**: Added overflow-safe `rel_l2_error` / `rel_max_error` in `diagnostics.compute_error_metrics`; switched `solve_scipy_reference` to `dense_output=True` for true internal step counts; fixed legend spacing in `fig01`, `fig02`, `fig05`, `fig09`; corrected `fig08` caption (`~5.4×10⁸`); clarified Prothero–Robinson stage-order ($q < p$) explanation in `docs/mathematical_foundations.md` and `docs/validation_report.md`; removed unused variable in `learning/tests/test_ex05_bioprocess.py`.
-- **Visual inspection**: `fig01`–`fig09` PNGs checked via `view_file` with clean typography, units, legends, captions, and zero overlapping text.
-- **Automated testing & lint**: Verified via `ruff check`, `ruff format --check`, and `pytest -v` in final verification step.
+- **Clean experiment regeneration**: `MPLBACKEND=Agg .venv/bin/python experiments/run_all.py` completed with exit code 0 and zero warnings (`2027-01-01T05:34:36Z`), producing 11 CSV tables + `experiment_metadata.json` and 9 PNG/SVG figure pairs (18 files).
+- **Qualification fixes applied**: `StepSizeResolutionError` + strict post-construction monotonicity in `build_fixed_time_grid` and span-aware `validate_time_grid`; exact `while t < t_end` termination, ULP non-advancing step guard, strict `h_max` clipping, `OverflowError` handling, and finite controller validation in `dormand_prince_54`; all 17 DP5(4) rooted-tree conditions tested in `float64`; SymPy Jacobians verified for Benchmarks A–G; harmonic oscillator `asymptotic_fine` sweep (`1.0078` FE, `0.9922` BE, `R² > 0.99999`) added while preserving coarse pre-asymptotic results; `requirements-lock.txt` snapshot generated.
+- **Visual inspection**: `fig01`–`fig09` PNGs checked via `view_file` (incl. updated `fig03_convergence_loglog.png` showing FE/BE bending into slope 1) with clean typography, units, legends, captions, and zero overlapping text.
+- **Automated testing & lint**: Verified via `ruff check`, `ruff format --check`, `pytest -v`, and GitHub Actions CI on both Python 3.11 and 3.12.
 
 ## Unresolved Issues
 
-- None blocking completion. Known scientific/algorithmic limitations (fixed-grid implicit solvers, dense LU without modified Newton factorization reuse, no positivity enforcement, no event detection/dense output in custom solvers, illustrative Monod parameters) are documented in `docs/limitations.md`.
+- None blocking completion. Known scientific/algorithmic limitations (fixed-grid implicit solvers, dense LU without modified Newton factorization reuse, no positivity enforcement, no event detection/dense output in custom solvers, illustrative Monod parameters, float64 time-coordinate ULP resolution limits) are documented in `docs/limitations.md`.

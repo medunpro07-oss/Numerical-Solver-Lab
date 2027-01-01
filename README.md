@@ -39,8 +39,10 @@ separate, answer-free `learning/` reconstruction curriculum.
 | `jacobian.py` | Finite-Difference Jacobians | $O(\delta)$ / $O(\delta^2)$ | Forward and central differences |
 | `diagnostics.py` | Error, order, stability, SciPy ref | — | Independent `solve_ivp` wrapper strictly for comparison |
 
-All solvers support scalar and vector-valued ODE systems, input validation, nonfinite guards,
-exact endpoint handling, evaluation/iteration counters, and structured failure statuses.
+All solvers support scalar and vector-valued ODE systems, finite input/controller validation,
+nonfinite guards, floating-point-aware endpoint contracts (explicit `step_size_too_small` failure
+when a step cannot advance IEEE-754 `float64` time), evaluation/iteration counters, and structured
+failure statuses.
 
 ---
 
@@ -66,8 +68,10 @@ All figures below are reproduced directly from `results/tables/` (see full repor
 - **Convergence orders** (Benchmarks A, B, F, $h \in [0.00625, 0.1]$):
   `forward_euler`: 1.00–1.03, `backward_euler`: 0.97–1.00, `heun_method`: 1.97–2.05,
   `midpoint_method`: 1.98–2.05, `implicit_trapezoidal`: 2.00, `rk4`: 3.97–4.05 (all $R^2 > 0.9998$).
-  On the oscillatory Benchmark C, pre-asymptotic amplitude growth/decay produces `1.30` (Forward Euler)
-  and `0.74` (Backward Euler) over $[0, 10]$.
+  On oscillatory Benchmark C over $[0, 10]$, coarse pre-asymptotic amplitude growth/saturation
+  produces `1.3047` (Forward Euler) and `0.7388` (Backward Euler); refining to
+  $h \in [2.5 \times 10^{-4}, 2 \times 10^{-3}]$ (`asymptotic_fine`) recovers **`1.0078`** and
+  **`0.9922`** ($R^2 > 0.99999$).
 - **Stiff stability (Benchmark D, $\lambda = 1000$)**: Forward Euler crosses from bounded ($h = 0.0019$)
   to unstable ($h = 0.0021$, max error $5.05 \times 10^{19}$); RK4 blows up at $h = 0.0028$ (max error $2{,}720$).
   At $h = 0.02$ ($h\lambda = 20$), `backward_euler` damps rapidly (`max_abs_err = 0.0476`), whereas
@@ -109,6 +113,14 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 pip install -e ".[dev]"
+```
+
+For exact reproduction of the recorded Linux x86_64 / Python 3.12.16 benchmark environment,
+install the pinned snapshot before editable installation:
+
+```bash
+pip install -r requirements-lock.txt
+pip install --no-deps -e .
 ```
 
 Run tests, linting, benchmarks, and figure generation:

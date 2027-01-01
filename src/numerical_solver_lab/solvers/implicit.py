@@ -12,6 +12,7 @@ from numerical_solver_lab.nonlinear import newton_raphson
 from numerical_solver_lab.solvers.base import (
     ArrayLike,
     ODESolution,
+    StepSizeResolutionError,
     build_fixed_time_grid,
     format_solution_y,
     normalize_initial_state,
@@ -76,13 +77,18 @@ def backward_euler(
     start_time = time.perf_counter()
     try:
         grid = _resolve_time_grid(t0, t_end, h, t_grid, max_s)
-    except OverflowError as exc:
+    except (OverflowError, StepSizeResolutionError) as exc:
+        status = (
+            "step_size_too_small"
+            if isinstance(exc, StepSizeResolutionError)
+            else "max_steps_exceeded"
+        )
         return ODESolution(
             t=np.array([t0], dtype=np.float64),
             y=format_solution_y(y0_vec.reshape(1, -1), is_scalar),
             method="backward_euler",
             success=False,
-            status="max_steps_exceeded",
+            status=status,
             message=str(exc),
             nfev=0,
             n_steps=0,
@@ -217,13 +223,18 @@ def implicit_trapezoidal(
     start_time = time.perf_counter()
     try:
         grid = _resolve_time_grid(t0, t_end, h, t_grid, max_s)
-    except OverflowError as exc:
+    except (OverflowError, StepSizeResolutionError) as exc:
+        status = (
+            "step_size_too_small"
+            if isinstance(exc, StepSizeResolutionError)
+            else "max_steps_exceeded"
+        )
         return ODESolution(
             t=np.array([t0], dtype=np.float64),
             y=format_solution_y(y0_vec.reshape(1, -1), is_scalar),
             method="implicit_trapezoidal",
             success=False,
-            status="max_steps_exceeded",
+            status=status,
             message=str(exc),
             nfev=0,
             n_steps=0,
