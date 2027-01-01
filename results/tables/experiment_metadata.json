@@ -1,0 +1,29 @@
+{
+  "generated_at_utc": "2027-01-01T04:58:50.930643+00:00",
+  "environment": {
+    "python_version": "3.12.16 (main, Nov 17 2026, 23:02:19) [GCC 13.3.0]",
+    "platform": "Linux-6.18.65-x86_64-with-glibc2.39",
+    "processor": "x86_64",
+    "packages": {
+      "numpy": "2.6.0",
+      "scipy": "1.18.1",
+      "matplotlib": "3.11.2",
+      "sympy": "1.14.0",
+      "pandas": "3.1.2"
+    }
+  },
+  "notes": "All runs executed on CPU only with float64 arithmetic. SciPy solve_ivp runs serve solely as independent numerical comparison references, not exact analytical ground truth.",
+  "tables": [
+    "benchmark_summary.csv",
+    "convergence_detail.csv",
+    "convergence_orders.csv",
+    "stiffness_benchmark_d.csv",
+    "robertson_fixed_0_40.csv",
+    "robertson_log_0_1e5.csv",
+    "robertson_eigenvalues.csv",
+    "harmonic_long_time.csv",
+    "monod_analysis.csv",
+    "tolerance_sensitivity.csv",
+    "work_precision.csv"
+  ]
+}
